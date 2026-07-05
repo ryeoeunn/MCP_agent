@@ -64,6 +64,29 @@ def load_filter_rules(args: dict, run_id: str) -> str:
     return json.dumps({"industry": industry, "rules": rules}, ensure_ascii=False)
 
 
+def _renormalize_soft_weights(conn: sqlite3.Connection, industry: str) -> None:
+    """
+    soft filter 가중치 합계가 1.0이 되도록 비례 재조정한다.
+    가중치 합이 1.0을 벗어나면 apply_soft_filter의 만점(100점) 가정이 깨져
+    (예: 합 1.15 → 최대 115점) Soft Score가 100점을 초과하는 버그가 생긴다.
+    """
+    rows = conn.execute(
+        "SELECT id, weight FROM filter_rules WHERE industry=? AND filter_type='soft'",
+        (industry,),
+    ).fetchall()
+    total = sum((r["weight"] if isinstance(r, sqlite3.Row) else r[1]) or 0 for r in rows)
+    if total <= 0 or abs(total - 1.0) < 1e-9:
+        return
+    for r in rows:
+        rid    = r["id"] if isinstance(r, sqlite3.Row) else r[0]
+        weight = r["weight"] if isinstance(r, sqlite3.Row) else r[1]
+        conn.execute(
+            "UPDATE filter_rules SET weight=? WHERE id=?",
+            (round((weight or 0) / total, 4), rid),
+        )
+    print(f"    └ soft filter 가중치 재정규화: 합계 {total:.3f} → 1.0 (상대 비율은 유지)")
+
+
 def adjust_filter_rules(args: dict, run_id: str) -> str:
     industry    = args["industry"]
     adjustments = args["adjustments"]
@@ -75,6 +98,7 @@ def adjust_filter_rules(args: dict, run_id: str) -> str:
     ).fetchall()]
 
     applied = []
+    weight_changed = False
     for adj in adjustments:
         field      = adj["field"]
         sets, vals = [], []
@@ -84,6 +108,7 @@ def adjust_filter_rules(args: dict, run_id: str) -> str:
             sets.append("threshold = ?"); vals.append(adj["new_threshold"])
         if adj.get("new_weight") is not None:
             sets.append("weight = ?");    vals.append(adj["new_weight"])
+            weight_changed = True
         if sets:
             conn.execute(
                 f"UPDATE filter_rules SET {', '.join(sets)} WHERE industry=? AND field=?",
@@ -91,6 +116,9 @@ def adjust_filter_rules(args: dict, run_id: str) -> str:
             )
             applied.append({"field": field, "reason": adj.get("reason", "")})
             print(f"    └ filter_rules 수정: {field} → {adj}")
+
+    if weight_changed:
+        _renormalize_soft_weights(conn, industry)
 
     modified = [dict(r) for r in conn.execute(
         "SELECT * FROM filter_rules WHERE industry = ?", (industry,)
