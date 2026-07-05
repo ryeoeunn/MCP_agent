@@ -1,24 +1,21 @@
 """
 collector.py — 데이터 수집 모듈
-data.go.kr API + 로컬 파일(임대료·생활인구)에서 후보지 데이터를 수집한다.
+로컬 파일(건축물대장·생활인구·임대료)과 Kakao Local API에서 후보지 데이터를 수집한다.
 
 필요한 환경변수 (.env):
-    DATA_GO_KR_KEY   : data.go.kr 공공데이터 API 인증키
     KAKAO_REST_KEY   : 주소 → 좌표 변환 (Kakao Local API)
 """
 
 import os
 import re
-import json
 import sqlite3
 import uuid
 import time
 import requests
 import pandas as pd
-from datetime import datetime
 
 from config import (
-    DB_PATH, KAKAO_GEOCODE_URL, KAKAO_KEYWORD_URL,
+    DB_PATH, KAKAO_GEOCODE_URL,
     POPULATION_FILE, RENT_FILE,
     API_CALL_DELAY, AREA_TO_DISTRICT, DISTRICT_CENTER,
 )

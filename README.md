@@ -18,8 +18,8 @@ Gemini 2.5 Flash + ReAct 패턴으로 건물 탐색 → 데이터 수집 → 필
 | 구분 | 내용 |
 |---|---|
 | AI 모델 | Gemini 2.5 Flash (ReAct 패턴) |
-| 데이터 | 서울시 건축물대장, 생활인구, 한국부동산원 임대료 |
-| API | Kakao Local API, Tavily Search API, 공공데이터포털 |
+| 데이터 | 서울시 건축물대장, 생활인구, 한국부동산원 임대료 (전부 로컬 CSV, `data/` 폴더에 수동 배치) |
+| API | Gemini API, Kakao Local API, Tavily Search API |
 | DB | SQLite |
 | 런타임 | Python 3.11+ |
 
@@ -45,7 +45,6 @@ cp .env.example .env
 
 | 변수 | 발급처 |
 |---|---|
-| `DATA_GO_KR_KEY` | [공공데이터포털](https://www.data.go.kr) |
 | `KAKAO_REST_KEY` | [Kakao Developers](https://developers.kakao.com) |
 | `GEMINI_API_KEY` | [Google AI Studio](https://aistudio.google.com) |
 | `TAVILY_API_KEY` | [Tavily](https://tavily.com) |
@@ -93,7 +92,8 @@ MCP_agent/
 ├── agent.py          # 에이전트 진입점 (ReAct 루프)
 ├── config.py         # 전역 상수 및 지역 데이터
 ├── collector.py      # 데이터 수집 (좌표 변환, 인구, 임대료)
-├── soft_filter.py    # Hard/Soft Filter 점수화
+├── hard_filter.py    # Hard Filter (즉시 제외)
+├── soft_filter.py    # Soft Filter (가중 점수화)
 ├── ranker.py         # Gemini 최종 순위화
 ├── notifier.py       # 결과 출력 및 파일 저장
 ├── db_setup.py       # DB 초기화 및 필터 룰 시드

@@ -142,7 +142,6 @@ if __name__ == "__main__":
         {"run_id": "test", "address": "서울 영등포구 당산동 OO빌딩 1F",
          "pop_density": 21073, "worker_ratio": 0.35, "soft_score": 58.2},
     ]
-    from notifier import print_rank_result as _print
     result = rank_candidates(dummy_scored, "MFC")
     for item in result.get("top3", []):
         print(f"  {item['rank']}위  {item['address']}  {item['score']:.1f}점")

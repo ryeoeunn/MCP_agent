@@ -3,7 +3,8 @@ import sqlite3
 
 from config import DB_PATH, RELAX_MULTIPLIER
 from collector import collect_candidates, save_candidates
-from soft_filter import apply_hard_filter, apply_soft_filter
+from hard_filter import apply_hard_filter
+from soft_filter import apply_soft_filter
 from tools.buildings import _load_buildings
 
 DECLARATIONS = [
