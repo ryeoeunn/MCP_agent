@@ -10,14 +10,14 @@ import os
 import re
 import sqlite3
 import uuid
-import time
+import concurrent.futures
 import requests
 import pandas as pd
 
 from config import (
     DB_PATH, KAKAO_GEOCODE_URL,
     POPULATION_FILE, RENT_FILE,
-    API_CALL_DELAY, AREA_TO_DISTRICT, DISTRICT_CENTER,
+    GEOCODE_MAX_WORKERS, AREA_TO_DISTRICT, DISTRICT_CENTER,
 )
 from utils import read_csv_with_encoding_fallback
 
@@ -323,6 +323,56 @@ def get_rent_ratio(district: str, actual_rent: float) -> float:
 # ════════════════════════════════════════════════════════════
 # 5. 후보지 수집 메인 함수
 # ════════════════════════════════════════════════════════════
+def _collect_one(loc: dict, industry: str, run_id: str) -> dict | None:
+    """후보지 1개의 좌표·용도·인구·임대료 데이터를 수집한다. 실패 시 None 반환."""
+    address  = loc["address"]
+    adm_dong = loc.get("adm_dong", "")
+    district = loc.get("district", "")
+    rent     = loc.get("rent", 0)
+
+    # 1) 좌표 변환
+    coords = geocode_with_fallback(address, district)
+    if coords is None:
+        print(f"\n  ▸ {address}\n    좌표 변환 실패 — 제외")
+        return None
+    lat, lng = coords
+
+    # 2) 용도지역 (건물 주용도 기반)
+    usage = loc.get("usage", "")   # 건축물대장 MN_USG_CD_NM
+    zone  = get_zone_type(lat, lng, usage)
+
+    # 3) 생활인구
+    pop_data = get_population(adm_dong, industry)
+
+    # 4) 임대료 비율
+    rent_ratio = get_rent_ratio(district, rent)
+
+    print(
+        f"\n  ▸ {address}\n"
+        f"    좌표: ({lat:.5f}, {lng:.5f})\n"
+        f"    용도지역: {zone} (주용도: {usage})\n"
+        f"    유동인구: {pop_data['pop_density']:.0f}명  "
+        f"노인비율: {pop_data['elderly_ratio']:.1%}  "
+        f"직장인비율: {pop_data['worker_ratio']:.1%}"
+    )
+
+    return {
+        "run_id":       run_id,
+        "industry":     industry,
+        "address":      address,
+        "adm_dong":     adm_dong,
+        "district":     district,
+        "lat":          lat,
+        "lng":          lng,
+        "zone_type":    zone,
+        "pop_density":  pop_data["pop_density"],
+        "elderly_ratio":pop_data["elderly_ratio"],
+        "worker_ratio": pop_data["worker_ratio"],
+        "rent_ratio":   rent_ratio,
+        "rent_per_sqm": rent if rent > 0 else None,
+    }
+
+
 def collect_candidates(
     industry: str,
     locations: list[dict],   # [{"address": str, "adm_dong": str, "district": str, "rent": float}, ...]
@@ -330,6 +380,8 @@ def collect_candidates(
 ) -> list[dict]:
     """
     후보지 목록을 받아 각 지점의 데이터를 수집한 뒤 리스트로 반환한다.
+    후보지별 좌표 변환·인구·임대료 조회는 서로 독립적인 I/O 작업이라
+    ThreadPoolExecutor로 동시에 처리해 전체 수집 시간을 단축한다.
 
     Parameters
     ----------
@@ -345,57 +397,16 @@ def collect_candidates(
         raise ValueError(f"지원하지 않는 업종: {industry}")
 
     run_id = run_id or str(uuid.uuid4())[:8]
-    results = []
 
-    print(f"\n[{industry}] 후보지 {len(locations)}개 수집 시작 (run_id={run_id})")
+    print(f"\n[{industry}] 후보지 {len(locations)}개 수집 시작 (run_id={run_id}, "
+          f"동시 처리 {GEOCODE_MAX_WORKERS}개)")
 
-    for loc in locations:
-        address  = loc["address"]
-        adm_dong = loc.get("adm_dong", "")
-        district = loc.get("district", "")
-        rent     = loc.get("rent", 0)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=GEOCODE_MAX_WORKERS) as executor:
+        candidates = list(executor.map(
+            lambda loc: _collect_one(loc, industry, run_id), locations
+        ))
 
-        print(f"\n  ▸ {address}")
-
-        # 1) 좌표 변환
-        coords = geocode_with_fallback(address, district)
-        if coords is None:
-            continue
-        lat, lng = coords
-        print(f"    좌표: ({lat:.5f}, {lng:.5f})")
-
-        time.sleep(API_CALL_DELAY)
-
-        # 2) 용도지역 (건물 주용도 기반)
-        usage = loc.get("usage", "")   # 건축물대장 MN_USG_CD_NM
-        zone  = get_zone_type(lat, lng, usage)
-        print(f"    용도지역: {zone} (주용도: {usage})")
-
-        # 3) 생활인구
-        pop_data = get_population(adm_dong, industry)
-        print(f"    유동인구: {pop_data['pop_density']:.0f}명  "
-              f"노인비율: {pop_data['elderly_ratio']:.1%}  "
-              f"직장인비율: {pop_data['worker_ratio']:.1%}")
-
-        # 4) 임대료 비율
-        rent_ratio = get_rent_ratio(district, rent)
-
-        candidate = {
-            "run_id":       run_id,
-            "industry":     industry,
-            "address":      address,
-            "adm_dong":     adm_dong,
-            "district":     district,
-            "lat":          lat,
-            "lng":          lng,
-            "zone_type":    zone,
-            "pop_density":  pop_data["pop_density"],
-            "elderly_ratio":pop_data["elderly_ratio"],
-            "worker_ratio": pop_data["worker_ratio"],
-            "rent_ratio":   rent_ratio,
-            "rent_per_sqm": rent if rent > 0 else None,
-        }
-        results.append(candidate)
+    results = [c for c in candidates if c is not None]
 
     print(f"\n[{industry}] 수집 완료 — {len(results)}/{len(locations)}개 성공")
     return results

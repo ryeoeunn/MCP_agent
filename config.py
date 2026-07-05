@@ -31,7 +31,7 @@ BUILDING_SAMPLE_LIMIT    = 30    # 연면적 상위 N개 샘플링
 BUILDING_CANDIDATE_LIMIT = 20    # 중복 제거 후 최대 후보 수
 DEFAULT_MIN_FLOOR_AREA   = 330   # 기본 최소 연면적 (㎡)
 RELAX_MULTIPLIER         = 1.2   # soft threshold 완화 배수
-API_CALL_DELAY           = 0.3   # API 호출 간격 (초)
+GEOCODE_MAX_WORKERS      = 6     # 지오코딩 동시 요청 수 (Kakao rate limit 고려)
 
 # ── Gemini 재시도 ────────────────────────────────────────────
 GEMINI_MAX_RETRIES  = 4     # 최대 재시도 횟수
